@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+sidecars/context-monitor/.data/
+.DS_Store

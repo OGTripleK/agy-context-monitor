@@ -1,0 +1,7 @@
+{
+  "name": "agy-context-monitor",
+  "title": "Context Monitor",
+  "description": "Live context window monitor for Antigravity Desktop: exact token breakdown by category, request budget & compaction tracking, turn history sparkline, checkpoints, and files in context. Zero tokens per refresh.",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg"
+}

@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Context Monitor</title>
+<style>
+  :root {
+    --bg: #111318;
+    --surface: #181c24;
+    --surface-hover: #1f2430;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #e6e9ef;
+    --muted: #94a3b8;
+    --dim: #64748b;
+
+    --c-system: #64748b;
+    --c-user: #38bdf8;
+    --c-agent: #c084fc;
+    --c-tool: #fbbf24;
+    --c-custom: #34d399;
+    --c-sysmsg: #94a3b8;
+    --c-free: rgba(255, 255, 255, 0.09);
+
+    --ok-bg: rgba(52, 211, 153, 0.12);
+    --ok-fg: #34d399;
+    --caution-bg: rgba(251, 191, 36, 0.14);
+    --caution-fg: #fbbf24;
+    --warn-bg: rgba(251, 146, 60, 0.16);
+    --warn-fg: #fb923c;
+    --crit-bg: rgba(248, 113, 113, 0.16);
+    --crit-fg: #f87171;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-hover: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.09);
+      --text: #0f172a;
+      --muted: #475569;
+      --dim: #64748b;
+
+      --c-system: #64748b;
+      --c-user: #0284c7;
+      --c-agent: #9333ea;
+      --c-tool: #d97706;
+      --c-custom: #059669;
+      --c-sysmsg: #64748b;
+      --c-free: rgba(15, 23, 42, 0.09);
+
+      --ok-bg: rgba(5, 150, 105, 0.10);
+      --ok-fg: #047857;
+      --caution-bg: rgba(217, 119, 6, 0.12);
+      --caution-fg: #b45309;
+      --warn-bg: rgba(234, 88, 12, 0.12);
+      --warn-fg: #c2410c;
+      --crit-bg: rgba(220, 38, 38, 0.12);
+      --crit-fg: #b91c1c;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    font-size: 12.5px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  main {
+    padding: 12px 14px 16px;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .model-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dim);
+    flex-shrink: 0;
+    transition: background 0.2s;
+  }
+  .live-dot.on {
+    background: var(--ok-fg);
+    box-shadow: 0 0 0 3px var(--ok-bg);
+  }
+  .model-name {
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  button.icon-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  button.icon-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  /* Hero card */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .usage-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .usage-nums {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+  .usage-big {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .usage-of {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill.healthy { background: var(--ok-bg); color: var(--ok-fg); }
+  .pill.caution { background: var(--caution-bg); color: var(--caution-fg); }
+  .pill.warning { background: var(--warn-bg); color: var(--warn-fg); }
+  .pill.critical { background: var(--crit-bg); color: var(--crit-fg); }
+
+  /* Stacked bar */
+  .bar-wrap {
+    position: relative;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--c-free);
+    overflow: visible;
+    display: flex;
+    margin-bottom: 10px;
+  }
+  .bar-seg {
+    height: 100%;
+    transition: width 0.25s ease, opacity 0.15s ease;
+  }
+  .bar-seg:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+  .bar-seg.last-filled { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+  .bar-budget-mark {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    background: var(--text);
+    opacity: 0.55;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+
+  /* 10x10 Dot Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(20, 1fr);
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .dot {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    background: var(--c-free);
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }
+  .dot.filled { border-radius: 50%; }
+  .grid.highlighting .dot { opacity: 0.22; }
+  .grid.highlighting .dot.active { opacity: 1; transform: scale(1.18); }
+
+  .grid-caption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--dim);
+    min-height: 16px;
+  }
+
+  /* Request budget strip */
+  .budget-box {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+  }
+  .budget-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    margin-bottom: 5px;
+  }
+  .budget-label { color: var(--muted); }
+  .budget-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--c-free);
+    overflow: hidden;
+  }
+  .budget-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--c-user);
+    transition: width 0.25s ease;
+  }
+  .budget-fill.caution { background: var(--caution-fg); }
+  .budget-fill.warning { background: var(--warn-fg); }
+  .budget-fill.critical { background: var(--crit-fg); }
+
+  /* Sparkline */
+  .spark-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 6px;
+  }
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin: 0;
+  }
+  .hint {
+    font-size: 11px;
+    color: var(--dim);
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .spark-svg {
+    width: 100%;
+    height: 46px;
+    display: block;
+    overflow: visible;
+  }
+
+  /* Categories */
+  .cat-note {
+    font-size: 11px;
+    color: var(--dim);
+    margin: 4px 0 8px;
+  }
+  .cat-group {
+    padding: 4px 0;
+    border-top: 1px solid var(--border);
+  }
+  .cat-group:first-of-type { border-top: none; padding-top: 0; }
+  .cat-row {
+    display: grid;
+    grid-template-columns: 12px 1fr auto 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 3.5px 4px;
+    border-radius: 5px;
+    cursor: default;
+    transition: background 0.12s;
+  }
+  .cat-row:hover { background: var(--surface-hover); }
+  .mark {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    justify-self: center;
+  }
+  .mark.sq { border-radius: 2px; }
+  .mark.free {
+    background: transparent;
+    border: 1.5px solid var(--dim);
+    border-radius: 2px;
+  }
+  .cat-tok { color: var(--text); font-weight: 500; text-align: right; }
+  .cat-pct { color: var(--dim); text-align: right; font-size: 11.5px; }
+
+  /* Collapsible details (checkpoints & files) */
+  details.card {
+    padding: 0;
+  }
+  details.card > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+  }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary:hover { background: var(--surface-hover); border-radius: 10px; }
+  details.card[open] > summary { border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; }
+  .summary-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--dim);
+    font-size: 11px;
+  }
+  .chev { transition: transform 0.15s ease; display: inline-block; }
+  details[open] .chev { transform: rotate(90deg); }
+  .details-body { padding: 8px 12px 10px; }
+
+  .ck-active {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    white-space: nowrap;
+  }
+  .ck-older {
+    margin-top: 5px;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  .file-group-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--dim);
+    margin: 8px 0 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .file-group-title:first-child { margin-top: 0; }
+  ul.file-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  ul.file-list li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2.5px 0;
+    font-size: 11.5px;
+  }
+  .f-path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .f-name { color: var(--text); font-weight: 500; }
+  .f-dir { color: var(--dim); margin-left: 5px; font-size: 11px; }
+  .f-tok { color: var(--muted); flex-shrink: 0; font-size: 11px; }
+
+  /* Empty / Footer */
+  .empty {
+    margin: 48px 12px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  footer {
+    margin-top: 6px;
+    padding: 0 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--dim);
+  }
+</style>
+</head>
+<body>
+<main id="main"><p class="empty">Loading context usage…</p></main>
+
+<script>
+(() => {
+  const POLL_MS = 3000;
+  const SEGMENTS = [
+    { id: 'system', label: 'System (prompt + tools)', color: 'var(--c-system)' },
+    { id: 'user',   label: 'User messages',           color: 'var(--c-user)' },
+    { id: 'agent',  label: 'Agent responses',         color: 'var(--c-agent)' },
+    { id: 'tool',   label: 'Tool calls',              color: 'var(--c-tool)' },
+    { id: 'custom', label: 'Customizations & MCP',    color: 'var(--c-custom)' },
+  ];
+
+  const CATEGORY_TO_SEGMENT = {
+    system_prompt: 'system',
+    system_tools: 'system',
+    system_overhead: 'system',
+    system_messages: 'system',
+    user: 'user',
+    agent: 'agent',
+    tool: 'tool',
+    rules: 'custom',
+    skills: 'custom',
+    subagents: 'custom',
+    workflows: 'custom',
+    legacy_workflows: 'custom',
+    plugins: 'custom',
+    mcp_tools: 'custom',
+  };
+
+  const CATEGORY_COLORS = {
+    user: 'var(--c-user)',
+    agent: 'var(--c-agent)',
+    tool: 'var(--c-tool)',
+    system_messages: 'var(--c-sysmsg)',
+    system_prompt: 'var(--c-system)',
+    system_tools: 'var(--c-system)',
+    system_overhead: 'var(--c-system)',
+    rules: 'var(--c-custom)',
+    skills: 'var(--c-custom)',
+    subagents: 'var(--c-custom)',
+    workflows: 'var(--c-custom)',
+    legacy_workflows: 'var(--c-custom)',
+    plugins: 'var(--c-custom)',
+    mcp_tools: 'var(--c-custom)',
+  };
+
+  const DEMO_REPORT = {
+    conversation_id: 'demo-conversation',
+    model: 'Gemini 2.5 Pro',
+    model_id: 'gemini-2.5-pro',
+    heading: 'Token usage by category',
+    health: { level: 'caution', label: 'Approaching compaction' },
+    grid_segments: [24800, 18400, 42100, 98600, 12900],
+    request_budget_tokens: 256000,
+    budget_pct: 76.9,
+    used_tokens: 196800,
+    limit_tokens: 1048576,
+    used_pct: 18.8,
+    free_tokens: 851776,
+    has_breakdown: true,
+    compacted: false,
+    checkpoint_buffer: 6400,
+    step_count: 42,
+    turn_count: 14,
+    history: [
+      { turn: 1, tokens: 34200, compacted: false },
+      { turn: 2, tokens: 49800, compacted: false },
+      { turn: 3, tokens: 68100, compacted: false },
+      { turn: 4, tokens: 95400, compacted: false },
+      { turn: 5, tokens: 121000, compacted: false },
+      { turn: 6, tokens: 148500, compacted: false },
+      { turn: 7, tokens: 179200, compacted: false },
+      { turn: 8, tokens: 215400, compacted: false },
+      { turn: 9, tokens: 94200, compacted: true },
+      { turn: 10, tokens: 118700, compacted: false },
+      { turn: 11, tokens: 142300, compacted: false },
+      { turn: 12, tokens: 164900, compacted: false },
+      { turn: 13, tokens: 181200, compacted: false },
+      { turn: 14, tokens: 196800, compacted: false },
+    ],
+    categories: [
+      { key: 'user', name: 'User messages', group: 'conversation', tokens: 18400, pct: 1.8 },
+      { key: 'agent', name: 'Agent responses', group: 'conversation', tokens: 42100, pct: 4.0 },
+      { key: 'tool', name: 'Tool calls', group: 'conversation', tokens: 98600, pct: 9.4 },
+      { key: 'system_prompt', name: 'System prompt', group: 'system', tokens: 11200, pct: 1.1 },
+      { key: 'system_tools', name: 'System tools', group: 'system', tokens: 13600, pct: 1.3 },
+      { key: 'rules', name: 'Rules', group: 'custom', tokens: 4200, pct: 0.4 },
+      { key: 'skills', name: 'Skills', group: 'custom', tokens: 5300, pct: 0.5 },
+      { key: 'mcp_tools', name: 'MCP tools', group: 'custom', tokens: 3400, pct: 0.3 },
+    ],
+    checkpoint_view: {
+      count: 2,
+      active_number: 2,
+      active_text: 'Implemented sidecar backend and verified SQLite protobuf parser',
+      historical: 1,
+    },
+    knowledge_files: [],
+    artifact_files: [
+      { path: '~/.gemini/jetski/brain/demo/implementation_plan.md', tokens: 2400 },
+    ],
+    skill_files: [
+      { path: '~/.gemini/antigravity/skills/github/SKILL.md', tokens: 3800 },
+    ],
+    system_files: [
+      { path: '~/.gemini/GEMINI.md', tokens: 0 },
+      { path: '.agents/rules/', tokens: 0 },
+      { path: '.agents/skills/', tokens: 0 },
+    ],
+    text: 'Context Usage\n\nGemini 2.5 Pro · 196.8k/1.0M tokens (18.8%)\nRequest budget: 196.8k/256.0k (76.9%)',
+    updatedAt: new Date().toISOString(),
+  };
+
+  const params = new URLSearchParams(location.search);
+  const isDemo = params.get('demo') === '1';
+  const conversationId = (window.sidecar && window.sidecar.conversationId) || params.get('conversationId') || '';
+  const doFetch = (window.sidecar && window.sidecar.fetch) || fetch;
+  const main = document.getElementById('main');
+
+  let workspace = '';
+  let currentReport = null;
+  let lastDigest = '';
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  function fmtTok(n) {
+    if (n >= 1e6) {
+      const v = n / 1e6;
+      return Number.isInteger(v) ? `${v}M` : `${v.toFixed(1)}M`;
+    }
+    if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+    return String(n);
+  }
+
+  function allocateGridCells(segments, limit, total) {
+    let counts = segments.map((t) => (!t || !limit ? 0 : Math.max(1, Math.floor((t / limit) * total))));
+    const used = counts.reduce((a, b) => a + b, 0);
+    if (used > total) {
+      counts = counts.map((c) => Math.floor((c * total) / used));
+    }
+    const free = Math.max(0, total - counts.reduce((a, b) => a + b, 0));
+    return [...counts, free];
+  }
+
+  function renderStackedBar(r) {
+    const limit = r.limit_tokens || 1;
+    const widths = r.grid_segments.map((t) => Math.max(0, (t / limit) * 100));
+    let lastFilledIdx = -1;
+    widths.forEach((w, i) => { if (w > 0) lastFilledIdx = i; });
+
+    const segHtml = widths.map((w, i) => {
+      if (w <= 0) return '';
+      const cls = i === lastFilledIdx ? 'bar-seg last-filled' : 'bar-seg';
+      return `<div class="${cls}" data-seg="${SEGMENTS[i].id}" style="width:${w.toFixed(2)}%;background:${SEGMENTS[i].color}" title="${esc(SEGMENTS[i].label)}: ${fmtTok(r.grid_segments[i])}"></div>`;
+    }).join('');
+
+    let budgetMarker = '';
+    if (r.request_budget_tokens > 0 && r.request_budget_tokens < r.limit_tokens) {
+      const pos = Math.min(99, (r.request_budget_tokens / r.limit_tokens) * 100);
+      budgetMarker = `<div class="bar-budget-mark" style="left:${pos.toFixed(2)}%" title="Request compaction budget: ${fmtTok(r.request_budget_tokens)} tokens"></div>`;
+    }
+    return `<div class="bar-wrap">${segHtml}${budgetMarker}</div>`;
+  }
+
+  function renderGrid(r) {
+    const counts = allocateGridCells(r.grid_segments, r.limit_tokens, 100);
+    let dots = '';
+    counts.forEach((count, idx) => {
+      if (idx < SEGMENTS.length) {
+        const seg = SEGMENTS[idx];
+        const share = r.limit_tokens ? ((r.grid_segments[idx] / r.limit_tokens) * 100).toFixed(1) : '0.0';
+        const title = `${seg.label}: ${fmtTok(r.grid_segments[idx])} tokens (${share}%)`;
+        dots += `<span class="dot filled" data-seg="${seg.id}" style="background:${seg.color}" title="${esc(title)}"></span>`.repeat(count);
+      } else {
+        dots += `<span class="dot" data-seg="free" title="Free space: ${fmtTok(r.free_tokens)} tokens"></span>`.repeat(count);
+      }
+    });
+    return `
+      <div class="grid" id="ctx-grid">${dots}</div>
+      <div class="grid-caption">
+        <span id="grid-hover-label">Each dot = 1% of context window</span>
+        <span class="num">${r.used_pct.toFixed(1)}% used</span>
+      </div>`;
+  }
+
+  function renderBudget(r) {
+    if (!r.request_budget_tokens || r.request_budget_tokens >= r.limit_tokens) return '';
+    const pct = Math.min(100, r.budget_pct || 0);
+    const level = pct >= 95 ? 'warning' : pct >= 75 ? 'caution' : '';
+    return `
+      <div class="budget-box">
+        <div class="budget-row">
+          <span class="budget-label">Compaction budget</span>
+          <span class="num"><strong>${fmtTok(r.used_tokens)}</strong> / ${fmtTok(r.request_budget_tokens)} <span style="color:var(--dim)">(${pct.toFixed(0)}%)</span></span>
+        </div>
+        <div class="budget-track">
+          <div class="budget-fill ${level}" style="width:${pct.toFixed(1)}%"></div>
+        </div>
+      </div>`;
+  }
+
+  function renderSparkline(r) {
+    const hist = r.history || [];
+    if (hist.length < 2) return '';
+    const w = 300;
+    const h = 44;
+    const padY = 4;
+    const maxVal = Math.max(
+      ...hist.map((p) => p.tokens),
+      r.request_budget_tokens > 0 && r.request_budget_tokens < r.limit_tokens ? r.request_budget_tokens : 0,
+      1,
+    );
+
+    const coords = hist.map((p, i) => {
+      const x = (i / (hist.length - 1)) * w;
+      const y = h - padY - ((p.tokens / maxVal) * (h - padY * 2));
+      return { x, y, ...p };
+    });
+
+    const linePts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaPts = `0,${h} ${linePts} ${w},${h}`;
+
+    let budgetLine = '';
+    if (r.request_budget_tokens > 0 && r.request_budget_tokens <= maxVal) {
+      const by = h - padY - ((r.request_budget_tokens / maxVal) * (h - padY * 2));
+      budgetLine = `<line x1="0" y1="${by.toFixed(1)}" x2="${w}" y2="${by.toFixed(1)}" stroke="var(--caution-fg)" stroke-width="1" stroke-dasharray="3 3" opacity="0.55" />`;
+    }
+
+    const compactDots = coords
+      .filter((c) => c.compacted)
+      .map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3" fill="var(--c-agent)" stroke="var(--surface)" stroke-width="1.5"><title>Compacted at turn ${c.turn}: ${fmtTok(c.tokens)}</title></circle>`)
+      .join('');
+
+    const last = coords[coords.length - 1];
+    const peak = Math.max(...hist.map((p) => p.tokens));
+
+    return `
+      <section class="card">
+        <div class="spark-header">
+          <h2 class="section-title">Context growth</h2>
+          <span class="hint num">${r.turn_count || hist.length} turns · peak ${fmtTok(peak)}</span>
+        </div>
+        <svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--c-user)" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="var(--c-user)" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          ${budgetLine}
+          <polygon points="${areaPts}" fill="url(#sparkGrad)" />
+          <polyline points="${linePts}" fill="none" stroke="var(--c-user)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+          ${compactDots}
+          <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3" fill="var(--c-user)" />
+        </svg>
+      </section>`;
+  }
+
+  function renderCategories(r) {
+    const conv = r.categories.filter((c) => c.group === 'conversation');
+    const sys = r.categories.filter((c) => c.group === 'system');
+    const custom = r.categories.filter((c) => c.group === 'custom');
+    const freePct = r.limit_tokens ? ((r.free_tokens / r.limit_tokens) * 100).toFixed(1) : '0.0';
+
+    const row = (c) => {
+      const color = CATEGORY_COLORS[c.key] || 'var(--c-custom)';
+      const sq = c.group === 'conversation' ? '' : ' sq';
+      const seg = CATEGORY_TO_SEGMENT[c.key] || 'custom';
+      return `<div class="cat-row" data-seg="${seg}">
+        <span class="mark${sq}" style="background:${color}"></span>
+        <span>${esc(c.name)}</span>
+        <span class="cat-tok num">${fmtTok(c.tokens)}</span>
+        <span class="cat-pct num">${c.pct.toFixed(1)}%</span>
+      </div>`;
+    };
+
+    const note = r.heading !== 'Token usage by category' ? `<p class="cat-note">${esc(r.heading)}</p>` : '';
+    const buffer = r.checkpoint_buffer
+      ? `<p class="cat-note">Checkpoint buffer: ${fmtTok(r.checkpoint_buffer)} tokens (excluded from active usage)</p>`
+      : '';
+
+    return `
+      <section class="card">
+        <div class="spark-header">
+          <h2 class="section-title">Token breakdown</h2>
+          <span class="hint num">${r.step_count || 0} steps</span>
+        </div>
+        ${note}
+        <div class="cat-group">${conv.map(row).join('')}</div>
+        ${sys.length ? `<div class="cat-group">${sys.map(row).join('')}</div>` : ''}
+        ${custom.length ? `<div class="cat-group">${custom.map(row).join('')}</div>` : ''}
+        <div class="cat-group">
+          <div class="cat-row" data-seg="free">
+            <span class="mark free"></span>
+            <span style="color:var(--muted)">Free space</span>
+            <span class="cat-tok num" style="color:var(--muted)">${fmtTok(r.free_tokens)}</span>
+            <span class="cat-pct num">${freePct}%</span>
+          </div>
+        </div>
+        ${buffer}
+      </section>`;
+  }
+
+  function renderCheckpoints(r) {
+    const ck = r.checkpoint_view;
+    if (!ck) return '';
+    const older = ck.historical
+      ? `<div class="ck-older">${ck.historical} older checkpoint(s) summarized, not in active context</div>`
+      : '';
+    return `
+      <details class="card" open>
+        <summary>
+          <span class="section-title">Checkpoints</span>
+          <span class="summary-right"><span>${ck.count} · /rewind</span><span class="chev">▸</span></span>
+        </summary>
+        <div class="details-body">
+          <div class="ck-active">
+            <span><strong>#${ck.active_number}</strong> ${esc(ck.active_text)}</span>
+            <span class="badge">in context</span>
+          </div>
+          ${older}
+        </div>
+      </details>`;
+  }
+
+  function splitPath(path) {
+    const trimmed = path.replace(/\/$/, '');
+    const i = trimmed.lastIndexOf('/');
+    const name = trimmed.slice(i + 1) + (path.endsWith('/') ? '/' : '');
+    let dir = i > 0 ? trimmed.slice(0, i) : '';
+    if (conversationId) {
+      dir = dir.replace(new RegExp(`^.*/brain/${conversationId}`), 'brain');
+    }
+    return { name, dir };
+  }
+
+  function renderFiles(r) {
+    const groups = [
+      { title: 'Knowledge files', hint: '/rules', items: r.knowledge_files || [] },
+      { title: 'Artifact files', hint: '/artifact', items: r.artifact_files || [] },
+      { title: 'Skill files', hint: '/skill', items: r.skill_files || [] },
+      { title: 'System files', hint: 'auto-loaded', items: r.system_files || [] },
+    ].filter((g) => g.items.length > 0);
+
+    if (!groups.length) return '';
+    const totalCount = groups.reduce((acc, g) => acc + g.items.length, 0);
+
+    const body = groups.map((g) => {
+      const rows = g.items.map((f) => {
+        const { name, dir } = splitPath(f.path);
+        return `<li title="${esc(f.path)}">
+          <span class="f-path"><span class="f-name">${esc(name)}</span><span class="f-dir">${esc(dir)}</span></span>
+          <span class="f-tok num">${f.tokens > 0 ? fmtTok(f.tokens) : ''}</span>
+        </li>`;
+      }).join('');
+      return `<div class="file-group-title"><span>${g.title}</span><span>${g.hint}</span></div><ul class="file-list">${rows}</ul>`;
+    }).join('');
+
+    return `
+      <details class="card">
+        <summary>
+          <span class="section-title">Files in context</span>
+          <span class="summary-right"><span>${totalCount} items</span><span class="chev">▸</span></span>
+        </summary>
+        <div class="details-body">${body}</div>
+      </details>`;
+  }
+
+  function wireInteractions(r) {
+    const gridEl = document.getElementById('ctx-grid');
+    const hoverLabel = document.getElementById('grid-hover-label');
+    const defaultLabel = 'Each dot = 1% of context window';
+
+    function highlight(segId) {
+      if (!gridEl) return;
+      if (!segId) {
+        gridEl.classList.remove('highlighting');
+        gridEl.querySelectorAll('.dot.active').forEach((d) => d.classList.remove('active'));
+        if (hoverLabel) hoverLabel.textContent = defaultLabel;
+        return;
+      }
+      gridEl.classList.add('highlighting');
+      gridEl.querySelectorAll('.dot').forEach((d) => {
+        d.classList.toggle('active', d.dataset.seg === segId);
+      });
+      if (hoverLabel) {
+        if (segId === 'free') {
+          hoverLabel.textContent = `Free space: ${fmtTok(r.free_tokens)} tokens`;
+        } else {
+          const idx = SEGMENTS.findIndex((s) => s.id === segId);
+          if (idx >= 0) {
+            hoverLabel.textContent = `${SEGMENTS[idx].label}: ${fmtTok(r.grid_segments[idx])} tokens`;
+          }
+        }
+      }
+    }
+
+    main.querySelectorAll('.cat-row[data-seg], .dot[data-seg]').forEach((el) => {
+      el.addEventListener('mouseenter', () => highlight(el.dataset.seg));
+      el.addEventListener('mouseleave', () => highlight(null));
+    });
+
+    const copyBtn = document.getElementById('btn-copy');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        if (!currentReport) return;
+        try {
+          await navigator.clipboard.writeText(currentReport.text);
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = currentReport.text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+      });
+    }
+
+    const refreshBtn = document.getElementById('btn-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => refresh(true));
+    }
+  }
+
+  function render(r) {
+    const health = r.health || { level: 'healthy', label: 'Healthy' };
+    const updated = r.updatedAt
+      ? new Date(r.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : '';
+
+    main.innerHTML = `
+      <header class="header">
+        <div class="model-wrap">
+          <span class="live-dot on" title="${isDemo ? 'Demo preview' : 'Live polling'}"></span>
+          <span class="model-name" title="${esc(r.model_id || r.model)}">${esc(r.model)}</span>
+        </div>
+        <div class="actions">
+          ${isDemo ? '' : '<button class="icon-btn" id="btn-refresh" title="Force refresh">Refresh</button>'}
+          <button class="icon-btn" id="btn-copy" title="Copy plain-text report">Copy</button>
+        </div>
+      </header>
+
+      <section class="card">
+        <div class="usage-top">
+          <div class="usage-nums">
+            <span class="usage-big num">${fmtTok(r.used_tokens)}</span>
+            <span class="usage-of">/ ${r.limit_tokens ? fmtTok(r.limit_tokens) : 'Unknown'}</span>
+          </div>
+          <span class="pill ${esc(health.level)}">${esc(health.label)}</span>
+        </div>
+        ${renderStackedBar(r)}
+        ${renderGrid(r)}
+        ${renderBudget(r)}
+      </section>
+
+      ${renderSparkline(r)}
+      ${renderCategories(r)}
+      ${renderCheckpoints(r)}
+      ${renderFiles(r)}
+
+      <footer>
+        <span>/artifact · /skill · /rewind</span>
+        <span class="num">${isDemo ? 'Demo mode' : `Updated ${esc(updated)}`}</span>
+      </footer>`;
+
+    wireInteractions(r);
+  }
+
+  function showMessage(text) {
+    currentReport = null;
+    lastDigest = '';
+    main.innerHTML = `<p class="empty">${esc(text)}</p>`;
+  }
+
+  async function refresh(force = false) {
+    if (isDemo) {
+      currentReport = DEMO_REPORT;
+      render(DEMO_REPORT);
+      return;
+    }
+    if (document.hidden && !force) return;
+    try {
+      const qs = new URLSearchParams({ conversationId, workspace });
+      if (force) qs.set('force', '1');
+      const res = await doFetch(`/api/report?${qs}`);
+      const data = await res.json();
+      if (data.error === 'no-conversation') {
+        return showMessage('Open a conversation to inspect its live context window usage.');
+      }
+      if (data.error === 'no-database') {
+        return showMessage('This conversation has no saved data yet. Send a message first.');
+      }
+      if (data.error) {
+        return showMessage(`Unable to read conversation: ${data.message || data.error}`);
+      }
+      const digest = JSON.stringify({ ...data, updatedAt: '' });
+      if (!force && digest === lastDigest) return;
+      lastDigest = digest;
+      currentReport = data;
+      render(data);
+    } catch {
+      const dot = document.querySelector('.live-dot');
+      if (dot) dot.classList.remove('on');
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refresh(false);
+  });
+
+  async function init() {
+    if (isDemo) {
+      refresh(true);
+      return;
+    }
+    if (window.sidecar && window.sidecar.getWorkspaceUris) {
+      const uris = await window.sidecar.getWorkspaceUris();
+      workspace = uris[0] || '';
+      window.sidecar.onWorkspaceChange((next) => {
+        if ((next[0] || '') !== workspace) {
+          workspace = next[0] || '';
+          lastDigest = '';
+          refresh(true);
+        }
+      });
+    }
+    refresh(false);
+    setInterval(() => refresh(false), POLL_MS);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
