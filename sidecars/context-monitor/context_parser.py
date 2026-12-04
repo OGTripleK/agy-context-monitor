@@ -664,6 +664,68 @@ def extract_turn_history(gen_rows: list[tuple[int, bytes]], max_points: int = 40
     return points
 
 
+def extract_cache_stats(gen_rows: list[tuple[int, bytes]]) -> dict:
+    """Compute prompt cache hit/miss status for the latest turn and across the session."""
+    hits = 0
+    misses = 0
+    sess_cache_read = 0
+    sess_total_input = 0
+    last_turn: dict | None = None
+
+    for _idx, blob in gen_rows:
+        gen = Msg(blob)
+        chat = gen.msg(1)
+        usage = chat.msg(4) if chat is not None else None
+        if usage is None:
+            continue
+        uncached = usage.int(2)
+        cache_read = usage.int(5)
+        total_input = uncached + cache_read
+        if total_input <= 0:
+            continue
+
+        is_hit = cache_read > 0
+        if is_hit:
+            hits += 1
+        else:
+            misses += 1
+        sess_cache_read += cache_read
+        sess_total_input += total_input
+
+        last_turn = {
+            "hit": is_hit,
+            "cache_read": cache_read,
+            "uncached_input": uncached,
+            "total_input": total_input,
+            "hit_pct": round(pct(cache_read, total_input), 1),
+        }
+
+    if last_turn is None:
+        return {
+            "status": "unknown",
+            "last_turn": None,
+            "session": {
+                "hits": 0,
+                "misses": 0,
+                "cache_read": 0,
+                "total_input": 0,
+                "hit_pct": 0.0,
+            },
+        }
+
+    return {
+        "status": "hit" if last_turn["hit"] else "miss",
+        "last_turn": last_turn,
+        "session": {
+            "hits": hits,
+            "misses": misses,
+            "cache_read": sess_cache_read,
+            "total_input": sess_total_input,
+            "hit_pct": round(pct(sess_cache_read, sess_total_input), 1),
+        },
+    }
+
+
 # ---------------------------------------------------------------------------
 # Model & budget helpers
 # ---------------------------------------------------------------------------
@@ -781,7 +843,13 @@ def checkpoint_view(st: dict) -> dict | None:
     }
 
 
-def render_text_report(st: dict, model: str, budget: int, system_files: list[tuple[str, int]]) -> str:
+def render_text_report(
+    st: dict,
+    model: str,
+    budget: int,
+    system_files: list[tuple[str, int]],
+    cache: dict | None = None,
+) -> str:
     used, limit = st["total"], st["limit"]
     lines = ["Context Usage", ""]
     if limit:
@@ -790,6 +858,14 @@ def render_text_report(st: dict, model: str, budget: int, system_files: list[tup
         lines.append(f"{model} · {fmt_tok(used)}/Unknown tokens")
     if budget > 0 and budget < limit:
         lines.append(f"Request budget: {fmt_tok(used)}/{fmt_tok(budget)} ({min(100.0, pct(used, budget)):.1f}%)")
+    if cache and cache.get("status") != "unknown" and cache.get("last_turn"):
+        lt = cache["last_turn"]
+        sess = cache["session"]
+        label = "HIT" if lt["hit"] else "MISS"
+        lines.append(
+            f"Prompt cache: {label} ({fmt_tok(lt['cache_read'])}/{fmt_tok(lt['total_input'])} · {lt['hit_pct']:.1f}%"
+            f" | session {sess['hits']}/{sess['hits'] + sess['misses']} turns · {sess['hit_pct']:.1f}%)"
+        )
     lines.append(stats_heading(st))
 
     for icon, name, key, _group, always in CATEGORIES:
@@ -868,6 +944,7 @@ def build_report(
     model = catalog_entry.get("displayName") or model_name(gen)
     system_files = detect_system_files(os.path.expanduser("~"), workspace, app_dir)
     history = extract_turn_history(gen_rows)
+    cache = extract_cache_stats(gen_rows)
     health = compute_health(st["total"], limit, budget)
 
     return {
@@ -876,9 +953,10 @@ def build_report(
         "model_id": slug,
         "heading": stats_heading(st),
         "health": health,
+        "cache": cache,
         "grid_segments": grid_segments(st),
         "checkpoint_view": checkpoint_view(st),
-        "text": render_text_report(st, model, budget, system_files),
+        "text": render_text_report(st, model, budget, system_files, cache),
         "request_budget_tokens": budget,
         "budget_pct": round(min(100.0, pct(st["total"], budget)), 1) if budget > 0 else 0.0,
         "used_tokens": st["total"],

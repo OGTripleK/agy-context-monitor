@@ -58,11 +58,16 @@ def make_gen_metadata(
     request_budget: int = 256_000,
     active_checkpoint: int = -1,
     display_name: str = "",
+    usage_uncached: int = 0,
+    usage_cache_read: int = 0,
 ) -> bytes:
     breakdown = b"".join(pb_bytes(1, g) for g in groups)
     cwm = pb_bytes(3, breakdown) + pb_varint(4, request_budget)
     chat_start = pb_varint(2, active_checkpoint) + pb_bytes(10, cwm)
     chat = pb_bytes(9, chat_start)
+    if usage_uncached or usage_cache_read:
+        usage = pb_varint(2, usage_uncached) + pb_varint(5, usage_cache_read)
+        chat += pb_bytes(4, usage)
     if display_name:
         chat += pb_str(21, display_name)
     planner = pb_str(28, model_slug)
@@ -197,6 +202,37 @@ class ContextParserTests(unittest.TestCase):
             report = cp.build_report(db, db.stem, catalog=catalog)
             self.assertEqual(report["model"], "Custom Model X1")
             self.assertEqual(report["limit_tokens"], 512_000)
+
+    def test_prompt_cache_hit_and_miss(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "44444444-4444-4444-4444-444444444444.db"
+            # Turn 1: cold cache miss (0 cache_read, 50k uncached)
+            gen1 = make_gen_metadata(
+                "gemini-2.5-pro",
+                [make_token_group(cp.TOKEN_CHAT_MESSAGES, 50_000)],
+                usage_uncached=50_000,
+                usage_cache_read=0,
+            )
+            # Turn 2: warm cache hit (45k cache_read, 15k uncached => 75.0%)
+            gen2 = make_gen_metadata(
+                "gemini-2.5-pro",
+                [make_token_group(cp.TOKEN_CHAT_MESSAGES, 60_000)],
+                usage_uncached=15_000,
+                usage_cache_read=45_000,
+            )
+            make_db(db, steps=[], gens=[(0, gen1), (1, gen2)])
+
+            report = cp.build_report(db, db.stem)
+            cache = report["cache"]
+            self.assertEqual(cache["status"], "hit")
+            self.assertTrue(cache["last_turn"]["hit"])
+            self.assertEqual(cache["last_turn"]["cache_read"], 45_000)
+            self.assertEqual(cache["last_turn"]["uncached_input"], 15_000)
+            self.assertEqual(cache["last_turn"]["hit_pct"], 75.0)
+            self.assertEqual(cache["session"]["hits"], 1)
+            self.assertEqual(cache["session"]["misses"], 1)
+            self.assertEqual(cache["session"]["hit_pct"], 40.9)  # 45k / 110k
+            self.assertIn("Prompt cache: HIT", report["text"])
 
 
 if __name__ == "__main__":
